@@ -1,0 +1,20 @@
+{
+  "name": "clickhouse-timeseries-ai-browser",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "test:e2e": "node tests/e2e_smoke.mjs"
+  },
+  "dependencies": {
+    "chdb-wasm": "^0.4.0",
+    "onnxruntime-web": "^1.31.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

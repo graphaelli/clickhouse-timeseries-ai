@@ -4,3 +4,6 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 .DS_Store
+browser/node_modules/
+browser/dist/
+browser/public/models/
