@@ -14,59 +14,71 @@
             <code>chdb-wasm</code> (ClickHouse in WebAssembly) + <code>amazon/chronos-3-tiny</code> (ONNX WebGPU / WASM) — zero backend
           </p>
         </div>
-        <div class="badges">
-          <div id="badge-chdb" class="badge loading">chDB-WASM: loading…</div>
-          <div id="badge-model" class="badge loading">Chronos-3: loading…</div>
+        <div class="header-right">
+          <nav class="route-nav" aria-label="Workspace mode">
+            <a href="/" id="nav-sql" class="route-link active">SQL Workbench</a>
+            <a href="/studio" id="nav-studio" class="route-link">Guided Studio <span class="route-pill">No SQL</span></a>
+          </nav>
+          <div class="badges">
+            <div id="badge-chdb" class="badge loading">chDB-WASM: loading…</div>
+            <div id="badge-model" class="badge loading">Chronos-3: loading…</div>
+          </div>
         </div>
       </header>
 
-      <section class="toolbar">
-        <div class="presets" role="tablist">
-          <button class="active" role="tab" data-preset="forecast">Forecast (16 steps)</button>
-          <button role="tab" data-preset="quantiles">Quantiles &amp; Intervals</button>
-          <button role="tab" data-preset="multivariate">Multivariate + Covariates</button>
-          <button role="tab" data-preset="anomalies">Anomaly Detection</button>
-          <button role="tab" data-preset="table">Table + GROUP BY</button>
-          <button role="tab" data-preset="data">SQL Data</button>
-          <button role="tab" data-preset="smoke">All 6 Smoke Assertions</button>
-        </div>
-        <button id="run-btn" class="primary" disabled>Run SQL (⌘/Ctrl+Enter)</button>
-      </section>
+      <!-- Route: / (SQL Workbench) -->
+      <main id="view-sql" class="view-section">
+        <section class="toolbar">
+          <div class="presets" role="tablist">
+            <button class="active" role="tab" data-preset="forecast">Forecast (16 steps)</button>
+            <button role="tab" data-preset="quantiles">Quantiles &amp; Intervals</button>
+            <button role="tab" data-preset="multivariate">Multivariate + Covariates</button>
+            <button role="tab" data-preset="anomalies">Anomaly Detection</button>
+            <button role="tab" data-preset="table">Table + GROUP BY</button>
+            <button role="tab" data-preset="data">SQL Data</button>
+            <button role="tab" data-preset="smoke">All 6 Smoke Assertions</button>
+          </div>
+          <button id="run-btn" class="primary" disabled>Run SQL (⌘/Ctrl+Enter)</button>
+        </section>
 
-      <section id="data-bar" class="data-bar hidden">
-        <div class="data-bar-left">
-          <span class="data-bar-label">Stored tables:</span>
-          <div id="table-chips" class="table-chips"></div>
-        </div>
-        <div class="data-bar-actions">
-          <button id="show-tables-btn" type="button" class="chip-action">SHOW TABLES</button>
-          <label class="chip-action file-label">
-            + Load CSV / Parquet
-            <input id="file-upload" type="file" accept=".csv,.tsv,.parquet,.json,.jsonl,.ndjson" hidden />
-          </label>
-        </div>
-      </section>
+        <section id="data-bar" class="data-bar hidden">
+          <div class="data-bar-left">
+            <span class="data-bar-label">Stored tables:</span>
+            <div id="table-chips" class="table-chips"></div>
+          </div>
+          <div class="data-bar-actions">
+            <button id="show-tables-btn" type="button" class="chip-action">SHOW TABLES</button>
+            <label class="chip-action file-label">
+              + Load CSV / Parquet
+              <input id="file-upload" type="file" accept=".csv,.tsv,.parquet,.json,.jsonl,.ndjson" hidden />
+            </label>
+          </div>
+        </section>
 
-      <section class="editor-wrap">
-        <textarea id="sql-input" spellcheck="false"></textarea>
-      </section>
+        <section class="editor-wrap">
+          <textarea id="sql-input" spellcheck="false"></textarea>
+        </section>
 
-      <section id="chart-card" class="card hidden">
-        <div class="card-header">
-          <span id="chart-title">Time-Series Visualization</span>
-          <span id="chart-legend" class="muted"></span>
-        </div>
-        <div id="chart-container"></div>
-      </section>
+        <section id="chart-card" class="card hidden">
+          <div class="card-header">
+            <span id="chart-title">Time-Series Visualization</span>
+            <span id="chart-legend" class="muted"></span>
+          </div>
+          <div id="chart-container"></div>
+        </section>
 
-      <section class="card">
-        <div class="card-header">
-          <span id="output-title">Query Output</span>
-          <span id="stats" class="muted">Initializing engines…</span>
-        </div>
-        <div id="spreadsheet-container" class="hidden"></div>
-        <pre id="output" class="output">Loading chDB-WASM and Chronos-3 ONNX weights…</pre>
-      </section>
+        <section class="card">
+          <div class="card-header">
+            <span id="output-title">Query Output</span>
+            <span id="stats" class="muted">Initializing engines…</span>
+          </div>
+          <div id="spreadsheet-container" class="hidden"></div>
+          <pre id="output" class="output">Loading chDB-WASM and Chronos-3 ONNX weights…</pre>
+        </section>
+      </main>
+
+      <!-- Route: /studio (Guided No-SQL Studio) -->
+      <main id="view-studio" class="view-section hidden"></main>
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -372,14 +372,36 @@ export class ChdbTimeseriesRunner {
   ): Promise<{ rows: Record<string, unknown>[]; isMultiRow: boolean }> {
     const selectList = args.map((expr, idx) => `(${expr}) AS _a${idx}`).join(", ");
 
-    // If the statement begins with WITH ... SELECT ... and the call sits after SELECT,
-    // preserve the WITH clause so CTE/alias references in arguments resolve.
+    // Preserve any preceding WITH bindings so CTE/alias references in arguments resolve
+    // (works both when the UDF call is after SELECT and when chained inside WITH).
     const selectIdx = findTopLevelKeyword(fullStmt, "SELECT");
     const withIdx = findTopLevelKeyword(fullStmt, "WITH");
-    const withPrefix =
-      withIdx >= 0 && selectIdx > withIdx && callStart > selectIdx
-        ? fullStmt.slice(withIdx, selectIdx).trim() + " "
-        : "";
+    let withPrefix = "";
+    if (withIdx >= 0 && selectIdx > withIdx) {
+      if (callStart > selectIdx) {
+        withPrefix = fullStmt.slice(withIdx, selectIdx).trim() + " ";
+      } else if (callStart > withIdx) {
+        // Find the last top-level comma between WITH and callStart
+        let depth = 0;
+        let lastComma = -1;
+        for (let i = withIdx + 4; i < callStart; i++) {
+          const c = fullStmt[i];
+          if (c === "'" || c === '"' || c === "`") {
+            const q = c;
+            i++;
+            while (i < callStart && fullStmt[i] !== q) {
+              if (fullStmt[i] === "\\") i++;
+              i++;
+            }
+          } else if (c === "(" || c === "[") depth++;
+          else if (c === ")" || c === "]") depth = Math.max(0, depth - 1);
+          else if (c === "," && depth === 0) lastComma = i;
+        }
+        if (lastComma > withIdx) {
+          withPrefix = fullStmt.slice(withIdx, lastComma).trim() + " ";
+        }
+      }
+    }
 
     const scalarSql = `${withPrefix}SELECT ${selectList}`;
     try {

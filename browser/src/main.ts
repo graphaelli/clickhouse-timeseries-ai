@@ -5,6 +5,7 @@ import type { AnomalyPoint, ForecastPoint } from "./engine";
 import type { WorkerRequest, WorkerResponse } from "./inferenceWorker";
 import { mountSpreadsheet, tryParseJsonCompact } from "./spreadsheet";
 import { ChdbTimeseriesRunner, type InferenceBridge } from "./sqlOrchestrator";
+import { GuidedStudio } from "./studio";
 
 const SEED_METRICS_SQL = `
 CREATE TABLE IF NOT EXISTS metrics (
@@ -247,13 +248,65 @@ const dataBar = document.getElementById("data-bar")!;
 const tableChips = document.getElementById("table-chips")!;
 const showTablesBtn = document.getElementById("show-tables-btn") as HTMLButtonElement;
 const fileUpload = document.getElementById("file-upload") as HTMLInputElement;
+const viewSql = document.getElementById("view-sql")!;
+const viewStudio = document.getElementById("view-studio")!;
+const navSql = document.getElementById("nav-sql") as HTMLAnchorElement;
+const navStudio = document.getElementById("nav-studio") as HTMLAnchorElement;
 
 let activeTab = "forecast";
+let activeRoute: "sql" | "studio" = window.location.pathname.startsWith("/studio") ? "studio" : "sql";
 sqlInput.value = PRESETS.forecast;
 
 let chdbInstance: AsyncChdb | null = null;
 let chdbConn: AsyncChdbConnection | null = null;
+let inferenceClient: InferenceBridge | null = null;
 let runner: ChdbTimeseriesRunner | null = null;
+let sqlBootedRun = false;
+
+function syncRoute(pushPath?: string) {
+  if (pushPath && window.location.pathname !== pushPath) {
+    window.history.pushState({}, "", pushPath);
+  }
+  activeRoute = window.location.pathname.startsWith("/studio") ? "studio" : "sql";
+  const isStudio = activeRoute === "studio";
+  viewSql.classList.toggle("hidden", isStudio);
+  viewStudio.classList.toggle("hidden", !isStudio);
+  navSql.classList.toggle("active", !isStudio);
+  navStudio.classList.toggle("active", isStudio);
+  if (!isStudio && runner && !sqlBootedRun) {
+    sqlBootedRun = true;
+    void runCurrentSql();
+  }
+}
+
+navSql.addEventListener("click", (e) => {
+  e.preventDefault();
+  syncRoute("/");
+});
+navStudio.addEventListener("click", (e) => {
+  e.preventDefault();
+  syncRoute("/studio");
+});
+window.addEventListener("popstate", () => syncRoute());
+
+const studio = new GuidedStudio(viewStudio, {
+  getRuntime: () =>
+    chdbInstance && chdbConn && inferenceClient
+      ? { db: chdbInstance, conn: chdbConn, inference: inferenceClient }
+      : null,
+  onOpenInSql: (sql: string) => {
+    setActiveTab("forecast");
+    sqlInput.value = sql;
+    sqlBootedRun = true;
+    syncRoute("/");
+    if (runner) void runCurrentSql();
+  },
+  onTablesChanged: () => {
+    void refreshStoredTables();
+  },
+});
+
+syncRoute();
 
 async function ensureSampleData() {
   if (!chdbConn) return;
@@ -368,14 +421,21 @@ async function boot() {
     const [{ db, conn }] = await Promise.all([chdbPromise, modelPromise]);
     chdbInstance = db;
     chdbConn = conn;
+    inferenceClient = modelClient;
     runner = new ChdbTimeseriesRunner(db, conn, modelClient);
     await runner.ensureHelpers();
     await ensureSampleData();
     await refreshStoredTables();
     runBtn.disabled = false;
     statsEl.textContent = "Ready — click Run SQL or press ⌘/Ctrl+Enter";
-    outputEl.textContent = "Engines ready! Running initial forecast…";
-    await runCurrentSql();
+    studio.onRuntimeReady();
+    if (activeRoute === "sql") {
+      sqlBootedRun = true;
+      outputEl.textContent = "Engines ready! Running initial forecast…";
+      await runCurrentSql();
+    } else {
+      outputEl.textContent = "Engines ready! Click Run SQL to execute.";
+    }
   } catch (err) {
     outputEl.className = "output error";
     outputEl.textContent = `Startup failed:\n${err instanceof Error ? err.stack || err.message : String(err)}`;

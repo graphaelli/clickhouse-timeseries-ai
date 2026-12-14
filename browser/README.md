@@ -31,7 +31,7 @@ Browser SQL Editor
    This writes `browser/public/models/chronos-3-tiny/{model.onnx,config.json}` (~30.9 MiB) and verifies numerical parity against PyTorch `Chronos3Pipeline.predict`.
    You can also export `amazon/chronos-3-mini` or `amazon/chronos-3-small` by changing `--model` and `--out-dir`.
 
-2. **Install dependencies and start the browser workbench:**
+2. **Install dependencies and start the browser app:**
 
    ```sh
    cd browser
@@ -39,7 +39,9 @@ Browser SQL Editor
    npm run dev
    ```
 
-   Open the printed localhost URL in Chrome or Firefox (COOP/COEP headers are configured automatically in `vite.config.ts` so `chdb-wasm` uses its multi-threaded `mt` bundle).
+   Open the printed localhost URL in Chrome or Firefox (COOP/COEP headers are configured automatically in `vite.config.ts` so `chdb-wasm` uses its multi-threaded `mt` bundle):
+   - **`/`** — **SQL Workbench** (interactive ClickHouse SQL + presets + **SQL Data** spreadsheet tab)
+   - **`/studio`** — **Guided Studio (No SQL)** (drag-and-drop CSV upload or built-in sample datasets, automatic column/covariate detection, data-driven defaults with tooltips, charts, and CSV export)
 
 3. **Run the end-to-end test suite** (runs all 6 official `tests/smoke.sql` assertions, `examples/*.sql`, and a multi-row `Memory` table + `GROUP BY` query):
 
