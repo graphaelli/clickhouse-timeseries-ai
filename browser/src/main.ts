@@ -253,8 +253,20 @@ const viewStudio = document.getElementById("view-studio")!;
 const navSql = document.getElementById("nav-sql") as HTMLAnchorElement;
 const navStudio = document.getElementById("nav-studio") as HTMLAnchorElement;
 
+const BASE_URL = import.meta.env.BASE_URL.endsWith("/")
+  ? import.meta.env.BASE_URL
+  : `${import.meta.env.BASE_URL}/`;
+const STUDIO_PATH = `${BASE_URL}studio`;
+
+navSql.href = BASE_URL;
+navStudio.href = STUDIO_PATH;
+
+function isStudioPathname(pathname: string): boolean {
+  return pathname === STUDIO_PATH || pathname.startsWith(`${STUDIO_PATH}/`);
+}
+
 let activeTab = "forecast";
-let activeRoute: "sql" | "studio" = window.location.pathname.startsWith("/studio") ? "studio" : "sql";
+let activeRoute: "sql" | "studio" = isStudioPathname(window.location.pathname) ? "studio" : "sql";
 sqlInput.value = PRESETS.forecast;
 
 let chdbInstance: AsyncChdb | null = null;
@@ -267,7 +279,7 @@ function syncRoute(pushPath?: string) {
   if (pushPath && window.location.pathname !== pushPath) {
     window.history.pushState({}, "", pushPath);
   }
-  activeRoute = window.location.pathname.startsWith("/studio") ? "studio" : "sql";
+  activeRoute = isStudioPathname(window.location.pathname) ? "studio" : "sql";
   const isStudio = activeRoute === "studio";
   viewSql.classList.toggle("hidden", isStudio);
   viewStudio.classList.toggle("hidden", !isStudio);
@@ -281,11 +293,11 @@ function syncRoute(pushPath?: string) {
 
 navSql.addEventListener("click", (e) => {
   e.preventDefault();
-  syncRoute("/");
+  syncRoute(BASE_URL);
 });
 navStudio.addEventListener("click", (e) => {
   e.preventDefault();
-  syncRoute("/studio");
+  syncRoute(STUDIO_PATH);
 });
 window.addEventListener("popstate", () => syncRoute());
 
@@ -298,7 +310,7 @@ const studio = new GuidedStudio(viewStudio, {
     setActiveTab("forecast");
     sqlInput.value = sql;
     sqlBootedRun = true;
-    syncRoute("/");
+    syncRoute(BASE_URL);
     if (runner) void runCurrentSql();
   },
   onTablesChanged: () => {
@@ -367,16 +379,23 @@ function setActiveTab(key: string) {
 
 async function boot() {
   const origin = window.location.origin;
+  const rootUrl = `${origin}${BASE_URL}`.replace(/\/+$/, "");
+  const chdbBaseUrl = (import.meta.env.VITE_CHDB_BASE_URL || `${rootUrl}/chdb`).replace(/\/+$/, "");
+  const modelBaseUrl = (import.meta.env.VITE_MODEL_BASE_URL || `${rootUrl}/models/chronos-3-tiny`).replace(/\/+$/, "");
+  const ortBaseUrl = (import.meta.env.VITE_ORT_BASE_URL || `${rootUrl}/ort`).replace(/\/+$/, "") + "/";
+  const threadsPref = import.meta.env.VITE_CHDB_THREADS || "auto";
+  const useGzipWasm = import.meta.env.PROD && import.meta.env.VITE_CHDB_GZIP !== "false";
 
   const chdbPromise = (async () => {
-    const bundle = selectBundle({ baseUrl: `${origin}/chdb` });
+    const bundle = selectBundle({ baseUrl: chdbBaseUrl, threads: threadsPref });
     if (!bundle.supported) {
       throw new Error(`Browser unsupported for chdb-wasm: ${bundle.reasons.join("; ")}`);
     }
+    const wasmUrl = bundle.wasmUrl && useGzipWasm ? `${bundle.wasmUrl}.gz` : bundle.wasmUrl;
     const db = await AsyncChdb.create({
       moduleUrl: bundle.moduleUrl,
-      wasmUrl: bundle.wasmUrl,
-      workerUrl: `${origin}/chdb/worker.js`,
+      wasmUrl,
+      workerUrl: `${chdbBaseUrl}/worker.js`,
       onProgress(loaded, total) {
         const mb = (loaded / (1 << 20)).toFixed(1);
         const tot = total ? ` / ${(total / (1 << 20)).toFixed(1)} MB` : "";
@@ -404,7 +423,7 @@ async function boot() {
   });
 
   const modelPromise = modelClient
-    .init(`${origin}/models/chronos-3-tiny`, `${origin}/ort/`)
+    .init(modelBaseUrl, ortBaseUrl)
     .then((info) => {
       const mb = (info.modelBytes / (1 << 20)).toFixed(1);
       badgeModel.textContent = `Chronos-3-tiny (${mb} MB · ${info.backend.toUpperCase()})`;

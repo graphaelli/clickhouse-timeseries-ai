@@ -50,6 +50,24 @@ Browser SQL Editor
    npm run test:e2e
    ```
 
+## Static Hosting on GitHub Pages
+
+This app builds into a completely self-contained static site (`browser/dist/`) with **zero backend**, **no Git LFS**, and **no external buckets required**:
+
+- **GitHub Actions workflow:** [.github/workflows/pages.yaml](../.github/workflows/pages.yaml) exports `amazon/chronos-3-tiny` to ONNX, builds `browser/dist/` with `VITE_CHDB_THREADS=st` and `VITE_CHDB_GZIP=true`, and deploys via `actions/deploy-pages`.
+- **Enable once in GitHub:** **Settings → Pages → Build and deployment → Source: GitHub Actions**, then trigger **Deploy Browser App to GitHub Pages** (or push to `main`).
+- **How it fits GitHub Pages cleanly:**
+  - `st/chdb.wasm` (151 MB raw) is gzipped at build time to **`chdb/st/chdb.wasm.gz` (~29 MB)** and transparently decompressed in the Web Worker via native `DecompressionStream('gzip')` — no single file exceeds ~31 MB and total `dist/` is ~104 MB.
+  - Plain GitHub Pages doesn't send COOP/COEP headers, so `chdb-wasm` runs its single-threaded (`st`) bundle automatically while Chronos-3 still uses **WebGPU** (or single-threaded WASM fallback).
+  - `dist/404.html` mirrors `dist/index.html` and all routes/assets use Vite's `BASE_URL` so direct visits and refreshes on `/<repo>/studio` work out of the box.
+
+To test the exact GitHub Pages build locally:
+
+```sh
+cd browser
+VITE_BASE=/clickhouse-timeseries-ai/ VITE_CHDB_THREADS=st npm run build
+```
+
 ## Notes & Limitations
 
 - `chdb-wasm` requires WebAssembly Memory64 (`WASM_BIGINT` + native exceptions): recent Chrome/Firefox, or Node ≥ 23.

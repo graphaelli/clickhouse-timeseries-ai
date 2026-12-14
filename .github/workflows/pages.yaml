@@ -1,0 +1,76 @@
+name: Deploy Browser App to GitHub Pages
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "browser/**"
+      - ".github/workflows/pages.yaml"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v6
+        with:
+          version: "0.9.5"
+
+      - name: Export Chronos-3-tiny ONNX weights
+        run: |
+          uv sync --frozen --python 3.12
+          uv run --frozen --with onnx --with onnxruntime --with onnxscript \
+            python browser/scripts/export_chronos3_onnx.py \
+            --model amazon/chronos-3-tiny \
+            --quantize fp16
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: browser/package-lock.json
+
+      - name: Build static site
+        working-directory: browser
+        env:
+          VITE_BASE: ${{ steps.pages.outputs.base_path }}/
+          VITE_CHDB_THREADS: st
+          VITE_CHDB_GZIP: "true"
+        run: |
+          npm ci
+          npm run build
+          du -sh dist
+          ls -lh dist/chdb/st dist/models/chronos-3-tiny dist/ort
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: browser/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
