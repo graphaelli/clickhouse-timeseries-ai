@@ -3,6 +3,7 @@
   --bg: #0b1120;
   --panel: #111827;
   --border: #1f2937;
+  --grid-border: #243044;
   --text: #e5e7eb;
   --muted: #94a3b8;
   --accent: #38bdf8;
@@ -23,7 +24,7 @@ body {
 }
 
 #app {
-  max-width: 1080px;
+  max-width: 1120px;
   margin: 0 auto;
   padding: 20px 24px 48px;
   display: flex;
@@ -118,12 +119,19 @@ button {
   padding: 7px 11px;
   font-size: 0.82rem;
   cursor: pointer;
-  transition: border-color 0.15s, background 0.15s;
+  transition: border-color 0.15s, background 0.15s, color 0.15s;
 }
 
 button:hover:not(:disabled) {
   border-color: var(--accent);
   background: #172033;
+}
+
+.presets button.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: var(--accent);
+  color: #e0f2fe;
+  font-weight: 600;
 }
 
 button.primary {
@@ -143,6 +151,84 @@ button:disabled {
   cursor: not-allowed;
 }
 
+/* Stored tables bar for SQL Data tab */
+.data-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: #0e1627;
+  font-size: 0.8rem;
+}
+
+.data-bar-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.data-bar-label {
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.table-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.table-chip {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.78rem;
+  padding: 4px 9px;
+  border-radius: 6px;
+  background: #162033;
+  border: 1px solid #2b3a55;
+  color: #bae6fd;
+}
+
+.table-chip:hover {
+  border-color: var(--accent);
+  background: #1d2b44;
+}
+
+.table-chip .chip-count {
+  color: var(--muted);
+  margin-left: 4px;
+}
+
+.data-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip-action {
+  font-size: 0.76rem;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  color: #cbd5e1;
+  cursor: pointer;
+}
+
+.chip-action:hover {
+  border-color: var(--accent);
+  color: #fff;
+}
+
+.file-label {
+  display: inline-flex;
+  align-items: center;
+}
+
 .editor-wrap {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -152,7 +238,7 @@ button:disabled {
 
 #sql-input {
   width: 100%;
-  min-height: 190px;
+  min-height: 175px;
   padding: 14px;
   border: none;
   outline: none;
@@ -171,8 +257,8 @@ button:disabled {
   overflow: hidden;
 }
 
-.card.hidden {
-  display: none;
+.hidden {
+  display: none !important;
 }
 
 .card-header {
@@ -214,4 +300,213 @@ button:disabled {
 
 .output.error {
   color: #fda4af;
+}
+
+/* Spreadsheet grid */
+.sheet-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  background: #0d1424;
+  border-bottom: 1px solid var(--border);
+}
+
+.sheet-filter {
+  flex: 1 1 200px;
+  max-width: 300px;
+  background: #0b1120;
+  color: var(--text);
+  border: 1px solid var(--grid-border);
+  border-radius: 6px;
+  padding: 5px 9px;
+  font-size: 0.8rem;
+  outline: none;
+}
+
+.sheet-filter:focus {
+  border-color: var(--accent);
+}
+
+.sheet-meta {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.sheet-btn {
+  padding: 4px 10px;
+  font-size: 0.76rem;
+}
+
+.sheet-cellbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  background: #0f172a;
+  border-bottom: 1px solid var(--grid-border);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.76rem;
+  min-height: 28px;
+}
+
+.sheet-cellref {
+  color: var(--accent);
+  font-weight: 600;
+  white-space: nowrap;
+  padding-right: 10px;
+  border-right: 1px solid var(--grid-border);
+}
+
+.sheet-cellval {
+  color: #cbd5e1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sheet-scroller {
+  overflow: auto;
+  max-height: 480px;
+  background: #0b1120;
+}
+
+.sheet-table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: max-content;
+  min-width: 100%;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.8rem;
+}
+
+.sheet-corner,
+.sheet-th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: #162033;
+  border-right: 1px solid var(--grid-border);
+  border-bottom: 1px solid #334155;
+  text-align: left;
+  user-select: none;
+}
+
+.sheet-corner {
+  left: 0;
+  z-index: 3;
+  width: 46px;
+  min-width: 46px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.74rem;
+  padding: 6px;
+}
+
+.sheet-th {
+  padding: 6px 10px;
+  cursor: pointer;
+  min-width: 100px;
+  transition: background 0.12s;
+}
+
+.sheet-th:hover {
+  background: #1d2b44;
+}
+
+.sheet-th.num {
+  text-align: right;
+}
+
+.sheet-th-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sheet-th.num .sheet-th-top {
+  flex-direction: row-reverse;
+}
+
+.sheet-col-name {
+  color: #f1f5f9;
+  font-weight: 600;
+}
+
+.sheet-sort-ind {
+  color: var(--accent);
+  font-size: 0.68rem;
+}
+
+.sheet-col-type {
+  font-size: 0.68rem;
+  color: #64748b;
+  font-weight: 400;
+  margin-top: 1px;
+}
+
+.sheet-rownum {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: #111827;
+  color: #64748b;
+  text-align: right;
+  padding: 5px 8px;
+  border-right: 1px solid #334155;
+  border-bottom: 1px solid #1b2435;
+  font-size: 0.74rem;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
+}
+
+.sheet-td {
+  padding: 5px 10px;
+  border-right: 1px solid #1b2435;
+  border-bottom: 1px solid #1b2435;
+  color: #e2e8f0;
+  max-width: 340px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: cell;
+}
+
+.sheet-table tbody tr:nth-child(even) .sheet-td {
+  background: rgba(255, 255, 255, 0.018);
+}
+
+.sheet-table tbody tr:hover .sheet-td {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+.sheet-td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: #bae6fd;
+}
+
+.sheet-td.is-null {
+  color: #64748b;
+  font-style: italic;
+}
+
+.sheet-td.complex {
+  color: #fde68a;
+}
+
+.sheet-td.selected {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  background: rgba(56, 189, 248, 0.14) !important;
+}
+
+.sheet-empty {
+  padding: 24px;
+  text-align: center;
+  color: var(--muted);
 }

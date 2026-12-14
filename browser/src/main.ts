@@ -1,9 +1,25 @@
 import "./style.css";
-import { AsyncChdb, selectBundle } from "chdb-wasm";
+import { AsyncChdb, type AsyncChdbConnection, selectBundle } from "chdb-wasm";
 import { renderChartSvg } from "./chart";
 import type { AnomalyPoint, ForecastPoint } from "./engine";
 import type { WorkerRequest, WorkerResponse } from "./inferenceWorker";
+import { mountSpreadsheet, tryParseJsonCompact } from "./spreadsheet";
 import { ChdbTimeseriesRunner, type InferenceBridge } from "./sqlOrchestrator";
+
+const SEED_METRICS_SQL = `
+CREATE TABLE IF NOT EXISTS metrics (
+    series String,
+    ts UInt32,
+    value Float64
+) ENGINE = Memory;
+`;
+
+const SEED_INSERT_SQL = `
+INSERT INTO metrics
+SELECT 'cpu_load', number, round(40.0 + 12.0 * sin(number / 6.0) + 0.1 * number, 4) FROM numbers(64)
+UNION ALL
+SELECT 'mem_gb', number, round(16.0 + 2.0 * cos(number / 8.0) + 0.05 * number, 4) FROM numbers(64);
+`;
 
 const PRESETS: Record<string, string> = {
   forecast: `-- Zero-shot Chronos-3 forecast (16 future steps from 64 observations)
@@ -76,9 +92,9 @@ FORMAT PrettyCompact;`,
 DROP TABLE IF EXISTS metrics;
 CREATE TABLE metrics (series String, ts UInt32, value Float64) ENGINE = Memory;
 INSERT INTO metrics
-SELECT 'cpu_load', number, 40.0 + 12.0 * sin(number / 6.0) + 0.1 * number FROM numbers(64)
+SELECT 'cpu_load', number, round(40.0 + 12.0 * sin(number / 6.0) + 0.1 * number, 4) FROM numbers(64)
 UNION ALL
-SELECT 'mem_gb', number, 16.0 + 2.0 * cos(number / 8.0) + 0.05 * number FROM numbers(64);
+SELECT 'mem_gb', number, round(16.0 + 2.0 * cos(number / 8.0) + 0.05 * number, 4) FROM numbers(64);
 
 WITH ordered AS (
     SELECT series, groupArray(value) AS values
@@ -91,6 +107,16 @@ SELECT
 FROM ordered
 ORDER BY series
 FORMAT PrettyCompact;`,
+
+  data: `-- Query stored ClickHouse tables directly (results render as a spreadsheet below)
+SELECT
+    series,
+    ts,
+    value,
+    round(avg(value) OVER (PARTITION BY series ORDER BY ts ROWS BETWEEN 4 PRECEDING AND CURRENT ROW), 3) AS moving_avg_5
+FROM metrics
+ORDER BY series, ts
+LIMIT 200;`,
 
   smoke: `-- Official tests/smoke.sql (all 6 assertions should print 0!)
 WITH aiForecast(arrayMap(x -> 10.0 + sin(x / 5.0), range(64)), toUInt32(4)) AS prediction
@@ -210,15 +236,81 @@ const badgeModel = document.getElementById("badge-model")!;
 const sqlInput = document.getElementById("sql-input") as HTMLTextAreaElement;
 const runBtn = document.getElementById("run-btn") as HTMLButtonElement;
 const outputEl = document.getElementById("output")!;
+const outputTitle = document.getElementById("output-title")!;
+const spreadsheetContainer = document.getElementById("spreadsheet-container")!;
 const statsEl = document.getElementById("stats")!;
 const chartCard = document.getElementById("chart-card")!;
 const chartContainer = document.getElementById("chart-container")!;
 const chartTitle = document.getElementById("chart-title")!;
 const chartLegend = document.getElementById("chart-legend")!;
+const dataBar = document.getElementById("data-bar")!;
+const tableChips = document.getElementById("table-chips")!;
+const showTablesBtn = document.getElementById("show-tables-btn") as HTMLButtonElement;
+const fileUpload = document.getElementById("file-upload") as HTMLInputElement;
 
+let activeTab = "forecast";
 sqlInput.value = PRESETS.forecast;
 
+let chdbInstance: AsyncChdb | null = null;
+let chdbConn: AsyncChdbConnection | null = null;
 let runner: ChdbTimeseriesRunner | null = null;
+
+async function ensureSampleData() {
+  if (!chdbConn) return;
+  await chdbConn.query(SEED_METRICS_SQL, "TabSeparated");
+  const countText = (await chdbConn.query("SELECT count() FROM metrics", "TabSeparated")).text().trim();
+  if (Number(countText) === 0) {
+    await chdbConn.query(SEED_INSERT_SQL, "TabSeparated");
+  }
+}
+
+async function refreshStoredTables() {
+  if (!chdbConn) return;
+  try {
+    const res = await chdbConn.query(
+      "SELECT name, engine, total_rows FROM system.tables WHERE database = currentDatabase() ORDER BY name",
+      "JSONCompact",
+    );
+    const parsed = tryParseJsonCompact(res.text());
+    tableChips.innerHTML = "";
+    if (!parsed || parsed.data.length === 0) {
+      const empty = document.createElement("span");
+      empty.className = "muted";
+      empty.textContent = "(no tables yet — run CREATE TABLE or load a CSV/Parquet file)";
+      tableChips.append(empty);
+      return;
+    }
+    for (const row of parsed.data) {
+      const name = String(row[0]);
+      const rowsCount = row[2];
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "table-chip";
+      chip.innerHTML = `${name}${rowsCount !== null && rowsCount !== undefined ? `<span class="chip-count">(${rowsCount})</span>` : ""}`;
+      chip.title = `Query table ${name} (${row[1]})`;
+      chip.addEventListener("click", () => {
+        sqlInput.value = `SELECT * FROM \`${name.replace(/`/g, "``")}\` LIMIT 200;`;
+        void runCurrentSql();
+      });
+      tableChips.append(chip);
+    }
+  } catch {
+    // Ignore metadata refresh errors
+  }
+}
+
+function setActiveTab(key: string) {
+  activeTab = key;
+  document.querySelectorAll<HTMLButtonElement>(".presets button").forEach((b) => {
+    b.classList.toggle("active", b.dataset.preset === key);
+  });
+  const isDataTab = key === "data";
+  dataBar.classList.toggle("hidden", !isDataTab);
+  outputTitle.textContent = isDataTab ? "Spreadsheet Output" : "Query Output";
+  if (isDataTab) {
+    void refreshStoredTables();
+  }
+}
 
 async function boot() {
   const origin = window.location.origin;
@@ -274,8 +366,12 @@ async function boot() {
 
   try {
     const [{ db, conn }] = await Promise.all([chdbPromise, modelPromise]);
+    chdbInstance = db;
+    chdbConn = conn;
     runner = new ChdbTimeseriesRunner(db, conn, modelClient);
     await runner.ensureHelpers();
+    await ensureSampleData();
+    await refreshStoredTables();
     runBtn.disabled = false;
     statsEl.textContent = "Ready — click Run SQL or press ⌘/Ctrl+Enter";
     outputEl.textContent = "Engines ready! Running initial forecast…";
@@ -292,24 +388,43 @@ async function runCurrentSql() {
   const sql = sqlInput.value.trim();
   if (!sql) return;
 
+  const useSpreadsheet = activeTab === "data";
+  const defaultFormat = useSpreadsheet ? "JSONCompact" : "PrettyCompact";
+
   runBtn.disabled = true;
   outputEl.className = "output";
-  statsEl.textContent = "Running SQL + Chronos-3 inference…";
+  statsEl.textContent = useSpreadsheet ? "Running SQL…" : "Running SQL + Chronos-3 inference…";
   const t0 = performance.now();
 
   try {
-    const results = await runner.executeScript(sql, "PrettyCompact");
+    const results = await runner.executeScript(sql, defaultFormat);
     const totalMs = performance.now() - t0;
     const totalInfMs = results.reduce((a, r) => a + r.inferenceMs, 0);
     const totalCalls = results.reduce((a, r) => a + r.modelCalls, 0);
     const nonEmpty = results.filter((r) => r.text.trim().length > 0);
 
-    const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
-    outputEl.textContent =
-      nonEmpty.length > 0
-        ? nonEmpty.map((r) => stripAnsi(r.text).trimEnd()).join("\n\n")
-        : "(Query completed with no output rows)";
-    statsEl.textContent = `${results.length} stmt(s) · ${totalCalls} model call(s) · inference ${totalInfMs.toFixed(0)} ms · total ${totalMs.toFixed(0)} ms`;
+    // Check if the last non-empty statement returned JSONCompact for spreadsheet view
+    const lastNonEmpty = nonEmpty[nonEmpty.length - 1];
+    const sheetData = useSpreadsheet && lastNonEmpty ? tryParseJsonCompact(lastNonEmpty.text) : null;
+
+    if (sheetData) {
+      spreadsheetContainer.classList.remove("hidden");
+      outputEl.classList.add("hidden");
+      mountSpreadsheet(spreadsheetContainer, sheetData);
+    } else {
+      spreadsheetContainer.classList.add("hidden");
+      outputEl.classList.remove("hidden");
+      const stripAnsi = (s: string) => s.replace(/\x1b\[[0-9;]*m/g, "");
+      outputEl.textContent =
+        nonEmpty.length > 0
+          ? nonEmpty.map((r) => stripAnsi(r.text).trimEnd()).join("\n\n")
+          : "(Query completed with no output rows)";
+    }
+
+    const parts = [`${results.length} stmt(s)`];
+    if (totalCalls > 0) parts.push(`${totalCalls} model call(s)`, `inference ${totalInfMs.toFixed(0)} ms`);
+    parts.push(`total ${totalMs.toFixed(0)} ms`);
+    statsEl.textContent = parts.join(" · ");
 
     const lastChart = [...results].reverse().find((r) => r.chart)?.chart;
     if (lastChart) {
@@ -330,7 +445,13 @@ async function runCurrentSql() {
     } else {
       chartCard.classList.add("hidden");
     }
+
+    if (activeTab === "data" || /\b(CREATE|DROP|INSERT|ALTER|TRUNCATE)\b/i.test(sql)) {
+      await refreshStoredTables();
+    }
   } catch (err) {
+    spreadsheetContainer.classList.add("hidden");
+    outputEl.classList.remove("hidden");
     outputEl.className = "output error";
     outputEl.textContent = err instanceof Error ? err.message : String(err);
     statsEl.textContent = "Error";
@@ -351,10 +472,52 @@ document.querySelectorAll<HTMLButtonElement>(".presets button").forEach((btn) =>
   btn.addEventListener("click", () => {
     const key = btn.dataset.preset!;
     if (PRESETS[key]) {
+      setActiveTab(key);
       sqlInput.value = PRESETS[key];
       if (runner) void runCurrentSql();
     }
   });
+});
+
+showTablesBtn.addEventListener("click", () => {
+  sqlInput.value =
+    "SELECT name, engine, total_rows, total_bytes FROM system.tables WHERE database = currentDatabase() ORDER BY name;";
+  if (runner) void runCurrentSql();
+});
+
+fileUpload.addEventListener("change", async () => {
+  const file = fileUpload.files?.[0];
+  if (!file || !chdbInstance) return;
+  try {
+    await chdbInstance.registerFile(file.name, file);
+    const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+    const fmt =
+      ext === "parquet"
+        ? "Parquet"
+        : ext === "tsv"
+          ? "TabSeparatedWithNames"
+          : ext === "json" || ext === "jsonl" || ext === "ndjson"
+            ? "JSONEachRow"
+            : "CSVWithNames";
+    const safeFile = file.name.replace(/'/g, "''");
+    const tableName = file.name
+      .replace(/\.[^.]+$/, "")
+      .replace(/[^A-Za-z0-9_]/g, "_")
+      .replace(/^(\d)/, "_$1") || "imported_data";
+    sqlInput.value = `-- Loaded ${file.name} (${(file.size / 1024).toFixed(1)} KiB) into ClickHouse
+CREATE OR REPLACE TABLE \`${tableName}\` ENGINE = Memory AS
+SELECT * FROM file('${safeFile}', '${fmt}');
+
+SELECT * FROM \`${tableName}\` LIMIT 200;`;
+    if (runner) await runCurrentSql();
+  } catch (err) {
+    spreadsheetContainer.classList.add("hidden");
+    outputEl.classList.remove("hidden");
+    outputEl.className = "output error";
+    outputEl.textContent = err instanceof Error ? err.message : String(err);
+  } finally {
+    fileUpload.value = "";
+  }
 });
 
 void boot();
