@@ -1,5 +1,8 @@
 /// <reference types="vite/client" />
 
+declare const __CHDB_VERSION__: string;
+declare const __ORT_VERSION__: string;
+
 interface ImportMetaEnv {
   readonly VITE_BASE?: string;
   readonly VITE_CHDB_BASE_URL?: string;

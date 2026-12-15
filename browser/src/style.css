@@ -97,6 +97,17 @@ code {
   color: #fda4af;
 }
 
+.cache-btn {
+  cursor: pointer;
+  color: #94a3b8;
+  transition: border-color 0.15s, color 0.15s;
+}
+
+.cache-btn:hover {
+  border-color: var(--accent);
+  color: #e0f2fe;
+}
+
 .toolbar {
   display: flex;
   flex-wrap: wrap;

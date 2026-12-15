@@ -1,5 +1,6 @@
 import "./style.css";
 import { AsyncChdb, type AsyncChdbConnection, selectBundle } from "chdb-wasm";
+import { CACHE_PREFIX, clearAllAssetCaches, getAssetCacheStats, isCacheApiAvailable } from "./assetCache";
 import { renderChartSvg } from "./chart";
 import type { AnomalyPoint, ForecastPoint } from "./engine";
 import type { WorkerRequest, WorkerResponse } from "./inferenceWorker";
@@ -200,11 +201,12 @@ class WorkerInferenceClient implements InferenceBridge {
     });
   }
 
-  init(modelBaseUrl: string, ortBaseUrl: string) {
-    return this.call<{ backend: string; modelId: string; quantiles: number; modelBytes: number }>({
+  init(modelBaseUrl: string, ortBaseUrl: string, useGzipOrt: boolean) {
+    return this.call<{ backend: string; modelId: string; quantiles: number; modelBytes: number; fromCache: boolean }>({
       type: "init",
       modelBaseUrl,
       ortBaseUrl,
+      useGzipOrt,
     });
   }
 
@@ -234,6 +236,7 @@ class WorkerInferenceClient implements InferenceBridge {
 
 const badgeChdb = document.getElementById("badge-chdb")!;
 const badgeModel = document.getElementById("badge-model")!;
+const clearCacheBtn = document.getElementById("clear-cache-btn") as HTMLButtonElement;
 const sqlInput = document.getElementById("sql-input") as HTMLTextAreaElement;
 const runBtn = document.getElementById("run-btn") as HTMLButtonElement;
 const outputEl = document.getElementById("output")!;
@@ -377,6 +380,26 @@ function setActiveTab(key: string) {
   }
 }
 
+async function refreshCacheButton() {
+  const stats = await getAssetCacheStats();
+  if (stats.entries > 0 && stats.bytes > 0) {
+    const mb = (stats.bytes / (1 << 20)).toFixed(1);
+    clearCacheBtn.textContent = `Cached ${mb} MB · Clear`;
+    clearCacheBtn.classList.remove("hidden");
+  } else {
+    clearCacheBtn.classList.add("hidden");
+  }
+}
+
+clearCacheBtn.addEventListener("click", async () => {
+  clearCacheBtn.disabled = true;
+  clearCacheBtn.textContent = "Clearing…";
+  await clearAllAssetCaches();
+  clearCacheBtn.disabled = false;
+  clearCacheBtn.textContent = "Cache cleared";
+  setTimeout(() => void refreshCacheButton(), 1200);
+});
+
 async function boot() {
   const origin = window.location.origin;
   const rootUrl = `${origin}${BASE_URL}`.replace(/\/+$/, "");
@@ -392,6 +415,15 @@ async function boot() {
       throw new Error(`Browser unsupported for chdb-wasm: ${bundle.reasons.join("; ")}`);
     }
     const wasmUrl = bundle.wasmUrl && useGzipWasm ? `${bundle.wasmUrl}.gz` : bundle.wasmUrl;
+    let chdbWasCached = false;
+    if (wasmUrl && isCacheApiAvailable()) {
+      try {
+        const cache = await caches.open(`${CACHE_PREFIX}chdb-${__CHDB_VERSION__}`);
+        chdbWasCached = !!(await cache.match(wasmUrl));
+      } catch {
+        // ignore
+      }
+    }
     const db = await AsyncChdb.create({
       moduleUrl: bundle.moduleUrl,
       wasmUrl,
@@ -399,12 +431,12 @@ async function boot() {
       onProgress(loaded, total) {
         const mb = (loaded / (1 << 20)).toFixed(1);
         const tot = total ? ` / ${(total / (1 << 20)).toFixed(1)} MB` : "";
-        badgeChdb.textContent = `chDB-WASM: ${mb}${tot}`;
+        badgeChdb.textContent = chdbWasCached ? `chDB-WASM: cached (${mb} MB)…` : `chDB-WASM: ${mb}${tot}`;
       },
     });
     const conn = await db.connect();
     const version = (await conn.query("SELECT version()", "TabSeparated")).text().trim();
-    badgeChdb.textContent = `chDB-WASM v${version} (${bundle.variant})`;
+    badgeChdb.textContent = `chDB-WASM v${version} (${bundle.variant}${chdbWasCached ? " · cached" : ""})`;
     badgeChdb.className = "badge ready";
     return { db, conn };
   })().catch((err) => {
@@ -423,10 +455,10 @@ async function boot() {
   });
 
   const modelPromise = modelClient
-    .init(modelBaseUrl, ortBaseUrl)
+    .init(modelBaseUrl, ortBaseUrl, useGzipWasm)
     .then((info) => {
       const mb = (info.modelBytes / (1 << 20)).toFixed(1);
-      badgeModel.textContent = `Chronos-3-tiny (${mb} MB · ${info.backend.toUpperCase()})`;
+      badgeModel.textContent = `Chronos-3-tiny (${mb} MB · ${info.backend.toUpperCase()}${info.fromCache ? " · cached" : ""})`;
       badgeModel.className = "badge ready";
       return info;
     })
@@ -438,6 +470,7 @@ async function boot() {
 
   try {
     const [{ db, conn }] = await Promise.all([chdbPromise, modelPromise]);
+    void refreshCacheButton();
     chdbInstance = db;
     chdbConn = conn;
     inferenceClient = modelClient;
